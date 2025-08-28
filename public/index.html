@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Floor Plan Viewer • Multi-Class Detection</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v8.2.0/ol.css" />
+  <style>
+    :root { --bg:#0f172a; --panel:#111827; --glass:#0b1220cc; --text:#e5e7eb; --muted:#94a3b8; --accent:#22c55e; --red:#ef4444; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; background: linear-gradient(135deg,#0b1020,#0a1b2a); color: var(--text); font: 14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+
+    .app { display: grid; grid-template-rows: auto 1fr; height: 100%; }
+
+    header { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 12px 16px; backdrop-filter: blur(10px); background: linear-gradient(180deg, #0e1628ee, #0e162880); border-bottom: 1px solid #1f2937; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+    .pill { font-size: 12px; padding: 4px 8px; border-radius: 999px; border: 1px solid #1f2937; background: #0b1220; color: var(--muted); }
+
+    .controls { display: flex; gap: 10px; align-items: center; }
+    .btn { appearance: none; border: 1px solid #1f2937; background: #0f172a; color: var(--text); padding: 9px 12px; border-radius: 12px; cursor: pointer; font-weight: 600; transition: all 0.2s; }
+    .btn:hover { border-color: #2b3a52; }
+    .btn.primary { background: var(--accent); color: #052e16; border-color: #16a34a; }
+    .btn.primary:hover { filter: brightness(1.05); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .upload { display: flex; align-items: center; gap: 10px; }
+    input[type=file] { display: inline-block; padding: 8px 12px; border: 1px dashed #32425b; border-radius: 12px; background:#0a1424; color: var(--muted); width: 320px; }
+
+    #map { position: relative; height: 100%; background: #0b1020; }
+
+    .panel { position: absolute; right: 16px; top: 16px; z-index: 10; min-width: 320px; background: var(--glass); border: 1px solid #1f2937; border-radius: 14px; box-shadow: 0 10px 30px #00000055; overflow: hidden; }
+    .panel header { display:flex; justify-content:space-between; align-items:center; padding:10px 12px; background:#0d1527aa; border-bottom: 1px solid #1f2937; }
+    .panel header h3 { margin: 0; font-size: 13px; color: var(--muted); }
+    .panel .body { padding: 10px 12px; max-height: 50vh; overflow: auto; }
+
+    .toast { position: absolute; left: 50%; transform: translateX(-50%); bottom: 18px; padding: 10px 14px; background:#0d1527; border:1px solid #1f2937; border-radius: 999px; color: var(--text); opacity:0; pointer-events:none; transition: opacity .25s; z-index: 100; }
+    .toast.show { opacity: 1; }
+
+    .spinner { width: 16px; height: 16px; border: 2px solid #1f2937; border-top-color: var(--accent); border-radius: 50%; animation: spin .9s linear infinite; display:none; }
+    .spinner.show { display:inline-block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .floor-selector { position: absolute; left: 16px; top: 16px; z-index: 10; background: var(--glass); border: 1px solid #1f2937; border-radius: 12px; padding: 12px; min-width: 240px; display:none; }
+    .floor-selector h4 { margin: 0 0 8px 0; font-size: 12px; color: var(--muted); }
+    .floor-item { display: flex; align-items: center; justify-content: space-between; padding: 8px; margin: 4px 0; border-radius: 8px; cursor: pointer; transition: all 0.2s; border: 1px solid transparent; }
+    .floor-item:hover { background: #1f2937; }
+    .floor-item.active { background: var(--accent); color: #052e16; border-color: #16a34a; }
+    .floor-item .name { font-size: 13px; font-weight: 600; }
+    .floor-item .details { font-size: 11px; color: var(--muted); }
+    .floor-item.active .details { color: #166534; }
+
+    .layer-controls { position: absolute; left: 16px; bottom: 16px; z-index: 10; background: var(--glass); border: 1px solid #1f2937; border-radius: 12px; padding: 12px; }
+    .layer-controls h4 { margin: 0 0 8px 0; font-size: 12px; color: var(--muted); }
+    .layer-controls label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); cursor: pointer; margin-bottom: 6px; }
+    .layer-controls input[type="checkbox"] { accent-color: var(--accent); }
+    .layer-controls input[type="range"] { width: 120px; }
+    .rotation-controls { display: flex; gap: 6px; margin-top: 8px; }
+    .rotation-btn { padding: 6px 10px; border: 1px solid #1f2937; background: #0f172a; color: var(--text); border-radius: 6px; cursor: pointer; font-size: 11px; }
+    .rotation-btn:hover { border-color: #2b3a52; }
+    .rotation-btn.active { background: var(--accent); color: #052e16; border-color: #16a34a; }
+
+    .legend { position: absolute; right: 16px; top: 80px; z-index: 10; background: var(--glass); border: 1px solid #1f2937; border-radius: 12px; padding: 12px; min-width: 180px; display:none; }
+    .legend h4 { margin: 0 0 8px 0; font-size: 12px; color: var(--muted); }
+    .legend-item { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+    .legend-color { width: 20px; height: 14px; border-radius: 3px; border: 1px solid #1f2937; }
+    .legend-label { color: var(--text); }
+    .legend-count { color: var(--muted); margin-left: auto; }
+
+    .connection-status { font-size: 11px; padding: 2px 6px; border-radius: 4px; }
+    .status-connected { background: #10b981; color: white; }
+    .status-disconnected { background: #ef4444; color: white; }
+    .status-testing { background: #f59e0b; color: white; }
+
+    .debug-console { position: absolute; right: 16px; bottom: 16px; z-index: 10; width: 420px; max-height: 220px; background: var(--panel); border: 1px solid #1f2937; border-radius: 8px; overflow: hidden; }
+    .debug-header { padding: 8px 12px; background: #0d1527; border-bottom: 1px solid #1f2937; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+    .debug-body { padding: 8px; font-size: 11px; font-family: 'Courier New', monospace; max-height: 180px; overflow-y: auto; }
+    .debug-entry { margin-bottom: 4px; }
+    .debug-error { color: #ef4444; }
+    .debug-info { color: var(--accent); }
+    .debug-warn { color: #f59e0b; }
+    .debug-success { color: #10b981; }
+
+    .feature-popup { position: absolute; background: var(--glass); border: 1px solid #1f2937; border-radius: 8px; padding: 8px 12px; font-size: 12px; pointer-events: none; z-index: 100; display: none; }
+    .feature-popup.show { display: block; }
+    .class-toggle { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); cursor: pointer; margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.77 5.82 22 7 14.14l-5-4.87 6.91-1.01L12 2z" fill="#22c55e"/></svg>
+        <h1>Floor Plan Viewer</h1>
+        <span class="pill">Multi-Class Detection</span>
+      </div>
+
+      <div class="upload">
+        <input id="file" type="file" accept=".pdf,.jpg,.jpeg,.png" />
+        <button id="runBtn" class="btn primary" disabled>Upload & Detect</button>
+        <div id="spin" class="spinner" aria-hidden="true"></div>
+      </div>
+
+      <div class="controls">
+        <button id="testBtn" class="btn">Test API</button>
+        <a id="downloadBtn" class="btn" style="display:none" download="detections.zip">Download</a>
+        <button id="clearBtn" class="btn">Clear</button>
+      </div>
+    </header>
+
+    <div id="map"></div>
+
+    <div class="floor-selector" id="floorSelector">
+      <h4>Floor Plans / Pages</h4>
+      <div id="floorList"></div>
+    </div>
+
+    <div class="legend" id="legend">
+      <h4>Detected Classes</h4>
+      <div id="legendContent"></div>
+    </div>
+
+    <div class="layer-controls">
+      <h4>Display Options</h4>
+      <label>
+        <input type="checkbox" id="imageToggle" checked />
+        Show Floor Plan Image
+      </label>
+      <label>
+        <input type="checkbox" id="vectorToggle" checked />
+        Show All Detections
+      </label>
+      <div id="classToggles" style="margin-top: 8px; border-top: 1px solid #1f2937; padding-top: 8px;"></div>
+      <label style="margin-top: 8px;">
+        Image Opacity: <input type="range" id="imageOpacity" min="0" max="100" value="70" />
+      </label>
+      <label>
+        Detection Opacity: <input type="range" id="detectionOpacity" min="0" max="100" value="80" />
+      </label>
+      <div style="margin-top: 8px; font-size: 12px; color: var(--muted);">Image Rotation:</div>
+      <div class="rotation-controls">
+        <button class="rotation-btn active" data-rotation="0">0°</button>
+        <button class="rotation-btn" data-rotation="90">90°</button>
+        <button class="rotation-btn" data-rotation="180">180°</button>
+        <button class="rotation-btn" data-rotation="270">270°</button>
+      </div>
+    </div>
+
+    <div class="feature-popup" id="featurePopup"></div>
+  </div>
+
+  <div class="debug-console">
+    <div class="debug-header">
+      Debug Console 
+      <span id="connectionStatus" class="connection-status status-disconnected">Disconnected</span>
+    </div>
+    <div class="debug-body" id="debugBody"></div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/ol@v8.2.0/dist/ol.js"></script>
+  <script src="https://unpkg.com/shpjs@latest/dist/shp.min.js"></script>
+
+  <script>
+    // ===== Config & state
+    let API_BASE_URL = null;
+    let currentFloorData = null;
+    let currentFloorIndex = 0;
+    let currentRotation = 0;
+    let classVisibility = {};
+    let classStyles = {};
+    let vectorLayers = {};
+    let imageSource = null;
+    let imageLayer = null;
+    let lastZipObjectUrl = null;
+
+    // Class palette
+    const CLASS_DEFINITIONS = {
+      0: { name: 'Door', color: '#3b82f6', fillOpacity: 0.3, strokeWidth: 2 },
+      1: { name: 'Window', color: '#06b6d4', fillOpacity: 0.3, strokeWidth: 2 },
+      2: { name: 'Room', color: '#10b981', fillOpacity: 0.15, strokeWidth: 2 },
+      3: { name: 'Wall', color: '#ef4444', fillOpacity: 0.25, strokeWidth: 3 },
+      4: { name: 'Stairs', color: '#f59e0b', fillOpacity: 0.3, strokeWidth: 2 },
+      5: { name: 'Column', color: '#8b5cf6', fillOpacity: 0.4, strokeWidth: 2 },
+      6: { name: 'Furniture', color: '#ec4899', fillOpacity: 0.3, strokeWidth: 2 },
+      7: { name: 'Bathroom', color: '#14b8a6', fillOpacity: 0.2, strokeWidth: 2 },
+      8: { name: 'Kitchen', color: '#f97316', fillOpacity: 0.2, strokeWidth: 2 },
+      9: { name: 'Elevator', color: '#6366f1', fillOpacity: 0.3, strokeWidth: 2 }
+    };
+
+    // ===== Debug UI
+    function debugLog(message, type = 'info') {
+      const debugBody = document.getElementById('debugBody');
+      const entry = document.createElement('div');
+      entry.className = `debug-entry debug-${type}`;
+      entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+      debugBody.appendChild(entry);
+      debugBody.scrollTop = debugBody.scrollHeight;
+      console[type === 'error' ? 'error' : type === 'warn' ? 'warn' : 'log'](`[DEBUG ${type}]`, message);
+    }
+
+    function showToast(msg) {
+      let t = document.querySelector('.toast');
+      if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
+      t.textContent = msg; t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 3000);
+    }
+
+    function updateConnectionStatus(status) {
+      const statusEl = document.getElementById('connectionStatus');
+      const runBtn = document.getElementById('runBtn');
+      statusEl.className = `connection-status status-${status}`;
+      statusEl.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+      runBtn.disabled = status !== 'connected';
+    }
+
+    async function testAPIConnection() {
+      const testUrls = [
+        'http://127.0.0.1:8000',
+        'http://localhost:8000',
+        'http://0.0.0.0:8000'
+      ];
+      updateConnectionStatus('testing');
+      debugLog('Testing API connections...', 'info');
+      for (const url of testUrls) {
+        try {
+          const r = await Promise.race([
+            fetch(`${url}/ping`, { cache: 'no-store' }),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('Timeout after 5s')), 5000))
+          ]);
+          if (r && r.ok) {
+            API_BASE_URL = url;
+            updateConnectionStatus('connected');
+            debugLog(`✓ Connected to ${url}`, 'success');
+            return url;
+          } else {
+            debugLog(`✗ ${url} → HTTP ${r?.status}`, 'warn');
+          }
+        } catch (e) {
+          debugLog(`✗ ${url} failed: ${e.message}`, 'error');
+        }
+      }
+      updateConnectionStatus('disconnected');
+      debugLog('❌ All connection attempts failed', 'error');
+      return null;
+    }
+
+    document.getElementById('testBtn').addEventListener('click', async () => {
+      const ok = await testAPIConnection();
+      showToast(ok ? `Connected to ${API_BASE_URL}` : 'Connection failed');
+    });
+
+    // ===== Map (vectors only)
+    const pixelProjection = new ol.proj.Projection({
+      code: 'PIXEL', units: 'pixels', extent: [0, 0, 10000, 10000]
+    });
+
+    const map = new ol.Map({
+      target: 'map',
+      layers: [],
+      view: new ol.View({
+        projection: pixelProjection,
+        center: [5000, 5000],
+        zoom: 1,
+        minZoom: 0.1,
+        maxZoom: 20
+      })
+    });
+
+    // ===== Styles & legend
+    function hexToRgba(hex, alpha) {
+      const r = parseInt(hex.slice(1, 3), 16);
+      const g = parseInt(hex.slice(3, 5), 16);
+      const b = parseInt(hex.slice(5, 7), 16);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    function createStyleForClass(classId, confidence) {
+      const classDef = CLASS_DEFINITIONS[classId] || { name: `Class ${classId}`, color: '#999999', fillOpacity: 0.3, strokeWidth: 2 };
+      const fillOpacity = classDef.fillOpacity * (0.5 + Math.max(0, Math.min(1, confidence || 0)) * 0.5);
+      return new ol.style.Style({
+        stroke: new ol.style.Stroke({ color: classDef.color, width: classDef.strokeWidth }),
+        fill: new ol.style.Fill({ color: hexToRgba(classDef.color, fillOpacity) })
+      });
+    }
+
+    function createLegend(features) {
+      const legend = document.getElementById('legend');
+      const legendContent = document.getElementById('legendContent');
+      const classToggles = document.getElementById('classToggles');
+      legendContent.innerHTML = '';
+      classToggles.innerHTML = '<div style="font-size: 11px; color: var(--muted); margin-bottom: 6px;">Toggle Classes:</div>';
+
+      const counts = {};
+      features.forEach(f => {
+        const cid = f.properties.class_id;
+        counts[cid] = (counts[cid] || 0) + 1;
+      });
+
+      Object.entries(counts).sort((a,b)=>+a[0]-+b[0]).forEach(([cid, cnt]) => {
+        const def = CLASS_DEFINITIONS[cid] || { name:`Class ${cid}`, color:'#999' };
+        const row = document.createElement('div');
+        row.className = 'legend-item';
+        row.innerHTML = `
+          <div class="legend-color" style="background:${def.color}"></div>
+          <div class="legend-label">${def.name}</div>
+          <div class="legend-count">${cnt}</div>`;
+        legendContent.appendChild(row);
+
+        const t = document.createElement('div');
+        t.className = 'class-toggle';
+        t.innerHTML = `
+          <input type="checkbox" id="class_${cid}" checked />
+          <label for="class_${cid}">
+            <span style="display:inline-block;width:12px;height:12px;background:${def.color};border-radius:2px;"></span>
+            ${def.name} (${cnt})
+          </label>`;
+        classToggles.appendChild(t);
+
+        if (!(cid in classVisibility)) classVisibility[cid] = true;
+        t.querySelector('input').addEventListener('change', e => {
+          classVisibility[cid] = e.target.checked;
+          updateFeatureVisibility();
+        });
+      });
+
+      legend.style.display = Object.keys(counts).length ? 'block' : 'none';
+    }
+
+    function updateFeatureVisibility() {
+      const showVectors = document.getElementById('vectorToggle').checked;
+      Object.entries(vectorLayers).forEach(([cid, layer]) => {
+        layer.setVisible(!!showVectors && classVisibility[cid] !== false);
+      });
+    }
+
+    // Layer controls
+    document.getElementById('imageToggle').addEventListener('change', e => {
+      if (imageLayer) imageLayer.setVisible(e.target.checked);
+    });
+    document.getElementById('vectorToggle').addEventListener('change', updateFeatureVisibility);
+    document.getElementById('imageOpacity').addEventListener('input', e => {
+      if (imageLayer) imageLayer.setOpacity(e.target.value / 100);
+    });
+    document.getElementById('detectionOpacity').addEventListener('input', e => {
+      const op = e.target.value / 100;
+      Object.values(vectorLayers).forEach(l => l.setOpacity(op));
+    });
+    document.querySelectorAll('.rotation-btn').forEach(btn => {
+      btn.addEventListener('click', e => {
+        document.querySelectorAll('.rotation-btn').forEach(b => b.classList.remove('active'));
+        e.target.classList.add('active');
+        setImageRotation(parseInt(e.target.dataset.rotation, 10));
+      });
+    });
+
+    function setImageRotation(deg) {
+      currentRotation = deg;
+      if (imageLayer) refreshCurrentFloor();
+      debugLog(`Rotation set to ${deg}°`, 'info');
+    }
+    function refreshCurrentFloor() {
+      if (currentFloorData && currentFloorIndex >= 0) switchToFloor(currentFloorIndex, false);
+    }
+
+    // ===== Floor management
+    function createFloorSelector(floorData) {
+      const wrap = document.getElementById('floorSelector');
+      const list = document.getElementById('floorList');
+      list.innerHTML = '';
+      floorData.images.forEach((img, idx) => {
+        const item = document.createElement('div');
+        item.className = 'floor-item' + (idx === currentFloorIndex ? ' active' : '');
+        const pageFeatures = floorData.features_by_page[img.page] || [];
+        const counts = {};
+        pageFeatures.forEach(f => counts[f.properties.class_id] = (counts[f.properties.class_id] || 0) + 1);
+        const sum = Object.entries(counts).map(([cid,c]) => `${c} ${CLASS_DEFINITIONS[cid]?.name||'Class '+cid}`).join(', ');
+        item.innerHTML = `
+          <div>
+            <div class="name">Page ${img.page}</div>
+            <div class="details">${pageFeatures.length} objects${sum ? ': ' + sum.slice(0,60) : ''}</div>
+          </div>`;
+        item.addEventListener('click', () => switchToFloor(idx));
+        list.appendChild(item);
+      });
+      wrap.style.display = floorData.images.length ? 'block' : 'none';
+    }
+
+    function switchToFloor(index, toast=true) {
+      if (!currentFloorData || index < 0 || index >= currentFloorData.images.length) return;
+      currentFloorIndex = index;
+
+      // UI active state
+      document.querySelectorAll('.floor-item').forEach((n,i)=>n.classList.toggle('active', i===index));
+
+      // Remove existing layers
+      if (imageLayer) { map.removeLayer(imageLayer); imageLayer = null; }
+      Object.values(vectorLayers).forEach(l => map.removeLayer(l));
+      vectorLayers = {};
+
+      const img = currentFloorData.images[index];
+      const features = currentFloorData.features_by_page[img.page] || [];
+
+      // If we don't have an image URL (usual case), disable the image controls
+      const imgToggle = document.getElementById('imageToggle');
+      const imgOpacity = document.getElementById('imageOpacity');
+      if (!img.url) {
+        imgToggle.checked = false;
+        imgToggle.disabled = true;
+        imgOpacity.disabled = true;
+      } else {
+        imgToggle.disabled = false;
+        imgOpacity.disabled = false;
+      }
+
+      // Extent based on width/height we computed from vectors
+      const rotated = transformFeaturesForRotation(features, img.width, img.height, currentRotation);
+
+      // Legend
+      createLegend(rotated);
+
+      // Add vectors
+      displayFeaturesForPage(rotated);
+
+      // Fit to page extent
+      const w = (currentRotation === 90 || currentRotation === 270) ? img.height : img.width;
+      const h = (currentRotation === 90 || currentRotation === 270) ? img.width : img.height;
+      const extent = [0, 0, w, h];
+      pixelProjection.setExtent([-100, -100, w+100, h+100]);
+      map.getView().fit(extent, { padding: [40, 320, 40, 240], duration: 500, maxZoom: 20 });
+
+      if (toast) {
+        const cc = {};
+        rotated.forEach(f => cc[f.properties.class_id] = (cc[f.properties.class_id]||0)+1);
+        const summary = Object.entries(cc).map(([cid,n])=>`${n} ${CLASS_DEFINITIONS[cid]?.name||'unknown'}`).join(', ');
+        showToast(`Page ${img.page}: ${summary || 'No detections'}`);
+      }
+    }
+
+    function transformFeaturesForRotation(features, w, h, rotation) {
+      if (rotation === 0) return features;
+      return features.map(f => {
+        const ring = f.geometry.coordinates[0];
+        const out = ring.map(([x,y]) => rotatePoint(x,y,w,h,rotation));
+        return { ...f, geometry: { ...f.geometry, coordinates: [out] } };
+      });
+    }
+    function rotatePoint(x,y,w,h,rot) {
+      const cx = w/2, cy = h/2;
+      const tx = x - cx, ty = y - cy;
+      switch (rot) {
+        case 90:  return [-ty + h/2, tx + w/2];
+        case 180: return [-tx + cx,  -ty + cy];
+        case 270: return [ ty + h/2, -tx + w/2];
+        default:  return [x,y];
+      }
+    }
+
+    function displayFeaturesForPage(features) {
+      // Clear previous vector layers
+      Object.values(vectorLayers).forEach(l => map.removeLayer(l));
+      vectorLayers = {};
+      if (!features.length) return;
+
+      // Group by class
+      const byClass = {};
+      features.forEach(f => {
+        const cid = f.properties.class_id;
+        (byClass[cid] ||= []).push(f);
+      });
+
+      Object.entries(byClass).forEach(([cid, list]) => {
+        const source = new ol.source.Vector();
+        const olFeats = [];
+        list.forEach((f, i) => {
+          try {
+            const coords = f.geometry.coordinates[0];
+            const feat = new ol.Feature({
+              geometry: new ol.geom.Polygon([coords]),
+              class_id: +cid,
+              confidence: f.properties.confidence ?? 1,
+              image_name: f.properties.image_name,
+              feature_index: i
+            });
+            feat.setStyle(createStyleForClass(+cid, f.properties.confidence ?? 1));
+            olFeats.push(feat);
+          } catch (e) { debugLog(`Feature build error (class ${cid}): ${e.message}`, 'error'); }
+        });
+        source.addFeatures(olFeats);
+        const layer = new ol.layer.Vector({
+          source,
+          opacity: document.getElementById('detectionOpacity').value / 100,
+          visible: (document.getElementById('vectorToggle').checked && classVisibility[cid] !== false)
+        });
+        vectorLayers[cid] = layer;
+        map.addLayer(layer);
+        debugLog(`Added ${olFeats.length} features for class ${cid}`, 'success');
+      });
+
+      // Hover popup
+      const hover = new ol.interaction.Select({
+        condition: ol.events.condition.pointerMove,
+        layers: Object.values(vectorLayers)
+      });
+      hover.on('select', (e) => {
+        const popup = document.getElementById('featurePopup');
+        if (e.selected.length) {
+          const f = e.selected[0];
+          const cid = f.get('class_id');
+          const conf = f.get('confidence');
+          popup.innerHTML = `<div><strong>${CLASS_DEFINITIONS[cid]?.name || `Class ${cid}`}</strong></div>
+            <div style="font-size:11px;color:var(--muted);">Confidence: ${(conf*100).toFixed(1)}%</div>`;
+          const px = map.getPixelFromCoordinate(e.mapBrowserEvent.coordinate);
+          popup.style.left = (px[0] + 10) + 'px';
+          popup.style.top = (px[1] - 40) + 'px';
+          popup.classList.add('show');
+        } else {
+          popup.classList.remove('show');
+        }
+      });
+      map.addInteraction(hover);
+
+      debugLog(`Displayed ${features.length} features total`, 'success');
+    }
+
+    // ===== Upload & parse (vectors only flow)
+    const runBtn = document.getElementById('runBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const spin = document.getElementById('spin');
+    const fileInput = document.getElementById('file');
+
+    runBtn.addEventListener('click', async () => {
+      const f = fileInput.files?.[0];
+      if (!f) return showToast('Choose a file first');
+      if (!API_BASE_URL) {
+        const ok = await testAPIConnection();
+        if (!ok) return showToast('No API connection');
+      }
+      await uploadAndDetect(f);
+    });
+
+    clearBtn.addEventListener('click', () => {
+      if (imageLayer) { map.removeLayer(imageLayer); imageLayer = null; }
+      Object.values(vectorLayers).forEach(l => map.removeLayer(l));
+      vectorLayers = {};
+      document.getElementById('legend').style.display = 'none';
+      document.getElementById('floorSelector').style.display = 'none';
+      document.getElementById('featurePopup').classList.remove('show');
+      currentFloorData = null;
+      currentFloorIndex = 0;
+      classVisibility = {};
+      if (lastZipObjectUrl) { URL.revokeObjectURL(lastZipObjectUrl); lastZipObjectUrl = null; }
+      downloadBtn.style.display = 'none';
+      showToast('Cleared');
+    });
+
+async function uploadAndDetect(file) {
+  spin.classList.add('show');
+  runBtn.disabled = true;
+  downloadBtn.style.display = 'none';
+
+  try {
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+
+    const res = await fetch(`${API_BASE_URL}/predict-to-shp`, {
+      method: 'POST',
+      body: fd,
+      cache: 'no-store'
+    });
+
+    if (!res.ok) {
+      const txt = await res.text().catch(()=>'');
+      debugLog(`Upload failed: HTTP ${res.status} ${txt}`, 'error');
+      showToast(`Upload failed: ${res.status}`);
+      return;
+    }
+
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+
+    // ---------- JSON path (your current backend) ----------
+    if (ct.includes('application/json')) {
+      const data = await res.json();
+
+      // Download link for the ZIP, if provided
+      if (data.download_url) {
+        downloadBtn.href = `${API_BASE_URL}${data.download_url}`;
+        downloadBtn.style.display = 'inline-block';
+      }
+
+      // Prefer features_by_page directly
+      let images = (data.images || []).map(img => ({
+        ...img,
+        url: img.url ? `${API_BASE_URL}${img.url}` : null
+      }));
+
+      let features_by_page = {};
+      if (data.features_by_page) {
+        // Use provided page groups as-is
+        Object.entries(data.features_by_page).forEach(([page, feats]) => {
+          features_by_page[+page] = feats;
+        });
+      } else if (data.geojson) {
+        // Fallback: build page groups from geojson + image_name
+        const features = (data.geojson.features || []).filter(
+          f => f.geometry && f.geometry.type === 'Polygon'
+        );
+        const byPage = {};
+        features.forEach(ft => {
+          const name = (ft.properties?.image_name || '').toString();
+          let page = 1;
+          const m = name.match(/page[_-](\d+)/i);
+          if (m) page = parseInt(m[1], 10);
+          (byPage[page] ||= []).push(ft);
+        });
+        features_by_page = byPage;
+
+        // If no images array was supplied, synthesize from features extents
+        if (!images.length) {
+          const synth = [];
+          Object.entries(byPage).forEach(([page, feats]) => {
+            // compute bounds
+            let minx=Infinity,miny=Infinity,maxx=-Infinity,maxy=-Infinity;
+            feats.forEach(ft => {
+              (ft.geometry.coordinates[0] || []).forEach(([x,y]) => {
+                if (x<minx) minx=x; if (y<miny) miny=y;
+                if (x>maxx) maxx=x; if (y>maxy) maxy=y;
+              });
+            });
+            synth.push({
+              url: null, // no background image
+              width: Math.max(1, Math.round(maxx - minx)),
+              height: Math.max(1, Math.round(maxy - miny)),
+              page: +page,
+              filename: `page_${page}.jpg`
+            });
+
+            // shift features to (0,0) if needed
+            byPage[page] = feats.map(ft => {
+              const ring = ft.geometry.coordinates[0].map(([x,y]) => [x - minx, y - miny]);
+              return { ...ft, geometry: { type:'Polygon', coordinates:[ring] } };
+            });
+          });
+          images = synth;
+        }
+      } else {
+        showToast('No features found in JSON');
+        debugLog('JSON response has no features_by_page or geojson', 'warn');
+        return;
+      }
+
+      // Vector-only rendering (leave image toggle OFF by default)
+      document.getElementById('imageToggle').checked = false;
+
+      currentFloorData = { images, features_by_page };
+      currentFloorIndex = 0;
+      createFloorSelector(currentFloorData);
+      switchToFloor(0, true);
+      showToast('Detections loaded');
+      return;
+    }
+
+    // ---------- ZIP path (older backend) ----------
+    // If server returns a shapefile .zip binary
+    const blob = await res.blob();
+    if (lastZipObjectUrl) URL.revokeObjectURL(lastZipObjectUrl);
+    lastZipObjectUrl = URL.createObjectURL(blob);
+    downloadBtn.href = lastZipObjectUrl;
+    downloadBtn.style.display = 'inline-block';
+
+    // Parse zipped shapefile → GeoJSON
+    let gj;
+    try {
+      const ab = await blob.arrayBuffer();
+      gj = await window.shp.parseZip(ab);
+    } catch (e) {
+      debugLog(`ZIP parse error: ${e.message}`, 'error');
+      showToast('ZIP parse error (see debug console)');
+      return;
+    }
+
+    // Normalize to FC list
+    const fcs = Array.isArray(gj) ? gj : (gj?.type === 'FeatureCollection' ? [gj] : Object.values(gj || {}));
+    const features = [];
+    for (const fc of fcs) {
+      if (!fc || !fc.features) continue;
+      fc.features.forEach(ft => {
+        if (ft.geometry?.type === 'Polygon') features.push(ft);
+      });
+    }
+    if (!features.length) {
+      showToast('No features in shapefile');
+      debugLog('No features returned from shapefile', 'warn');
+      return;
+    }
+
+    // Group by page inferred from image_name
+    const byPage = {};
+    const pages = [];
+    const pageMeta = {};
+    for (const ft of features) {
+      const name = (ft.properties?.image_name || '').toString();
+      let page = 1;
+      const m = name.match(/page[_-](\d+)/i);
+      if (m) page = parseInt(m[1], 10);
+      if (!byPage[page]) { byPage[page] = []; pages.push(page); }
+      byPage[page].push(ft);
+
+      // bounds
+      const ring = ft.geometry.coordinates[0];
+      for (const [x,y] of ring) {
+        const P = pageMeta[page] ||= { minx: Infinity, miny: Infinity, maxx: -Infinity, maxy: -Infinity };
+        if (x<P.minx) P.minx=x; if (y<P.miny) P.miny=y;
+        if (x>P.maxx) P.maxx=x; if (y>P.maxy) P.maxy=y;
+      }
+    }
+
+    const images = [];
+    const features_by_page = {};
+    pages.sort((a,b)=>a-b).forEach(page => {
+      const P = pageMeta[page];
+      const w = Math.max(1, Math.round(P.maxx - P.minx));
+      const h = Math.max(1, Math.round(P.maxy - P.miny));
+      images.push({ page, width:w, height:h, url:null, filename:`page_${page}.jpg` });
+      features_by_page[page] = byPage[page].map(ft => {
+        const ring = ft.geometry.coordinates[0].map(([x,y]) => [x - P.minx, y - P.miny]);
+        return { ...ft, geometry: { type:'Polygon', coordinates:[ring] } };
+      });
+    });
+
+    document.getElementById('imageToggle').checked = false;
+    currentFloorData = { images, features_by_page };
+    currentFloorIndex = 0;
+    createFloorSelector(currentFloorData);
+    switchToFloor(0, true);
+    showToast('Detections loaded');
+
+  } catch (e) {
+    debugLog(`Network/processing error: ${e.message}`, 'error');
+    showToast('Failed to fetch (see debug console)');
+  } finally {
+    spin.classList.remove('show');
+    runBtn.disabled = false;
+  }
+}
+
+
+    // Auto-test API on load
+    (async () => {
+      await testAPIConnection();
+      if (API_BASE_URL) showToast(`Connected to ${API_BASE_URL}`);
+    })();
+  </script>
+</body>
+</html>

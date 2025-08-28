@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+ultralytics
+pdf2image
+fiona
+shapely
+opencv-python
+python-multipart
